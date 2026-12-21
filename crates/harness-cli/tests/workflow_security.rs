@@ -143,7 +143,7 @@ fn sonar_gates_every_repository_controlled_and_secret_bearing_step() {
         "Check formatting",
         "Run Clippy",
         "Test with coverage",
-        "Check for SonarQube Cloud token",
+        "Authenticate to SonarQube Cloud with OIDC",
         "Scan and wait for the quality gate",
     ];
 
@@ -155,8 +155,30 @@ fn sonar_gates_every_repository_controlled_and_secret_bearing_step() {
     }
 
     assert!(
-        workflow_step(&workflow, "Check for SonarQube Cloud token")
-            .contains("if [ -z \"$SONAR_TOKEN\" ]")
+        workflow_step(&workflow, "Authenticate to SonarQube Cloud with OIDC").contains(
+            "uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad"
+        )
+    );
+    assert!(workflow.contains("id-token: write"));
+    assert!(!workflow.contains("secrets.SONAR_TOKEN"));
+    let step_names: Vec<&str> = workflow
+        .lines()
+        .filter_map(|line| line.strip_prefix("      - name: "))
+        .collect();
+    let auth = step_names
+        .iter()
+        .position(|name| *name == "Authenticate to SonarQube Cloud with OIDC");
+    let scan = step_names
+        .iter()
+        .position(|name| *name == "Scan and wait for the quality gate");
+    assert_eq!(
+        auth.map(|index| index + 1),
+        scan,
+        "OIDC authentication must run directly before the scan"
+    );
+    assert!(
+        workflow_step(&workflow, "Scan and wait for the quality gate")
+            .contains("SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}")
     );
     assert!(
         workflow_step(&workflow, "Scan and wait for the quality gate")
